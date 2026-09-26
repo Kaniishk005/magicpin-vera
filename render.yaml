@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: magicpin-vera-ai-challenge
+    runtime: python
+    region: singapore
+    plan: free
+    numInstances: 1
+    buildCommand: python -m pip install -r requirements.txt
+    startCommand: python -m uvicorn bot:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /v1/healthz
+    envVars:
+      - key: VERA_DB_PATH
+        value: /tmp/vera/state.sqlite3
+      - key: VERA_LLM_ENABLED
+        value: "false"
+      - key: VERA_LLM_PROVIDER
+        value: groq
+      - key: VERA_LLM_MODEL
+        value: openai/gpt-oss-20b
+      - key: VERA_LLM_TIMEOUT_SECONDS
+        value: "3.5"
+      - key: VERA_LLM_MAX_CALLS_PER_TICK
+        value: "2"
+      - key: VERA_MODEL
+        value: deterministic-foundation
+      - key: VERA_APPROACH
+        value: stateful FastAPI with deterministic decision pipeline
+      - key: VERA_VERSION
+        value: 1.0.0
+      - key: VERA_TEAM_NAME
+        sync: false
+      - key: VERA_TEAM_MEMBERS
+        sync: false
+      - key: VERA_CONTACT_EMAIL
+        sync: false
+      - key: VERA_SUBMITTED_AT
+        sync: false
