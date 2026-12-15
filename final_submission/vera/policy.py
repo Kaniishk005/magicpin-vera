@@ -26,7 +26,7 @@ def _policy(kind: str, objective: str, scope: Literal["merchant", "customer"] = 
 
 
 TRIGGER_POLICIES: dict[str, TriggerPolicy] = {
-    "active_planning_intent": _policy("active_planning_intent", "continue the merchant's explicit planning request", required=(("intent_topic",), ("merchant_last_message",)), priority=450, cta="open_ended", forbidden=("invented price", "invented package terms")),
+    "active_planning_intent": _policy("active_planning_intent", "continue the merchant's explicit planning request", required=(("intent_topic",), ("merchant_last_message",)), priority=450, cta="binary_yes_no", forbidden=("invented price", "invented package terms")),
     "appointment_tomorrow": _policy("appointment_tomorrow", "confirm a known appointment", "customer", required=(("appointment_time", "appointment_at", "slot.iso"),), consent=("appointment_reminders",), priority=370),
     "category_seasonal": _policy("category_seasonal", "turn a concrete seasonal signal into an operational action", required=(("season",), ("trends",)), priority=210),
     "cde_opportunity": _policy("cde_opportunity", "share a sourced professional education opportunity", required=(("credits",), ("fee",)), digest=("digest_item_id",), priority=230),

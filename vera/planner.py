@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from typing import Any, Callable
 
 from vera.policy import TriggerPolicy
@@ -56,6 +57,27 @@ def humanize(value: Any) -> str:
     return str(value).replace("_", " ")
 
 
+def calendar_date(value: Any) -> str:
+    """Render an ISO date as concise reader-facing text without changing it."""
+    text = str(value)
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return humanize(value)
+    return f"{parsed.day} {parsed.strftime('%b %Y')}"
+
+
+def calendar_datetime(value: Any) -> str:
+    """Render an ISO timestamp while preserving its supplied local clock time."""
+    text = str(value)
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return humanize(value)
+    clock = parsed.strftime("%I:%M %p").lstrip("0")
+    return f"{clock} on {parsed.day} {parsed.strftime('%b %Y')}"
+
+
 def percent(value: Any) -> str:
     return f"{float(value) * 100:g}%"
 
@@ -83,19 +105,19 @@ PAYLOAD_FACTS: dict[str, tuple[tuple[str, str, Callable[[Any], str]], ...]] = {
     "appointment_tomorrow": (("appointment_time", "appointment_time", humanize),),
     "category_seasonal": (("season", "season", humanize), ("trends", "trends", trends)),
     "cde_opportunity": (("credits", "credits", humanize), ("fee", "fee", humanize)),
-    "chronic_refill_due": (("molecules", "molecule_list", humanize), ("runout", "stock_runs_out_iso", humanize)),
+    "chronic_refill_due": (("molecules", "molecule_list", humanize), ("runout", "stock_runs_out_iso", calendar_date), ("delivery_address_saved", "delivery_address_saved", humanize)),
     "competitor_opened": (("competitor", "competitor_name", humanize), ("distance", "distance_km", lambda v: f"{v} km"), ("competitor_offer", "their_offer", humanize), ("opened_date", "opened_date", humanize)),
     "curious_ask_due": (("ask_template", "ask_template", humanize),),
     "customer_lapsed_hard": (("days", "days_since_last_visit", humanize), ("previous_focus", "previous_focus", humanize), ("membership_months", "previous_membership_months", humanize)),
     "dormant_with_vera": (("days", "days_since_last_merchant_message", humanize), ("last_topic", "last_topic", humanize)),
     "festival_upcoming": (("festival", "festival", humanize), ("festival_date", "date", humanize), ("days", "days_until", humanize)),
     "gbp_unverified": (("verification_path", "verification_path", humanize), ("uplift", "estimated_uplift_pct", percent)),
-    "ipl_match_today": (("match", "match", humanize), ("venue", "venue", humanize), ("city", "city", humanize), ("match_time", "match_time_iso", humanize)),
+    "ipl_match_today": (("match", "match", humanize), ("venue", "venue", humanize), ("city", "city", humanize), ("match_time", "match_time_iso", calendar_datetime), ("is_weeknight", "is_weeknight", humanize)),
     "milestone_reached": (("metric", "metric", humanize), ("value_now", "value_now", humanize), ("milestone", "milestone_value", humanize)),
     "perf_dip": (("metric", "metric", humanize), ("delta", "delta_pct", percent), ("window", "window", humanize), ("baseline", "vs_baseline", humanize)),
     "perf_spike": (("metric", "metric", humanize), ("delta", "delta_pct", percent), ("window", "window", humanize), ("baseline", "vs_baseline", humanize), ("driver", "likely_driver", humanize)),
-    "recall_due": (("service", "service_due", humanize), ("due_date", "due_date", humanize), ("slots", "available_slots", labels)),
-    "regulation_change": (("deadline", "deadline_iso", humanize),),
+    "recall_due": (("service", "service_due", humanize), ("due_date", "due_date", calendar_date), ("slots", "available_slots", labels)),
+    "regulation_change": (("deadline", "deadline_iso", calendar_date),),
     "renewal_due": (("days", "days_remaining", humanize), ("plan", "plan", humanize), ("amount", "renewal_amount", lambda v: f"₹{v}")),
     "review_theme_emerged": (("theme", "theme", humanize), ("occurrences", "occurrences_30d", humanize), ("trend", "trend", humanize), ("quote", "common_quote", humanize)),
     "seasonal_perf_dip": (("metric", "metric", humanize), ("delta", "delta_pct", percent), ("window", "window", humanize), ("season_note", "season_note", humanize)),
@@ -116,9 +138,29 @@ def _choose_active_offer(resolved: ResolvedContexts, kind: str) -> dict[str, Any
             words = set(service.split()) - {"month", "6", "due"}
             if any(word in str(offer.get("title", "")).lower() for word in words):
                 return offer
+    if kind == "active_planning_intent":
+        intent_words = set(humanize(((resolved.trigger or {}).get("payload") or {}).get("intent_topic", "")).lower().split())
+        for offer in offers:
+            title_words = set(humanize(offer.get("title", "")).lower().split())
+            if intent_words & title_words:
+                return offer
     if kind in {"customer_lapsed_hard", "ipl_match_today", "competitor_opened", "winback_eligible"}:
         return offers[0]
     return None
+
+
+ENGAGEMENT_APPROACH = {
+    "active_planning_intent": "effort externalization",
+    "curious_ask_due": "one low-friction category question",
+    "dormant_with_vera": "loss-aware re-entry without pressure",
+    "gbp_unverified": "uncertainty-aware next step",
+    "ipl_match_today": "loss avoidance without changing offer terms",
+    "milestone_reached": "progress framing",
+    "perf_dip": "diagnostic next step",
+    "perf_spike": "repeat a likely driver without claiming causality",
+    "chronic_refill_due": "single confirmation request",
+    "recall_due": "choice from supplied slots",
+}
 
 
 class FactPlanner:
@@ -134,9 +176,11 @@ class FactPlanner:
                 facts.append(Fact(name, transform(value), source, value, source.split(".", 1)[0], True))
 
         identity = merchant.get("identity") or {}
+        add("category_slug", merchant.get("category_slug"), "merchant.category_slug")
         if customer:
             add("merchant_name", identity.get("name"), "merchant.identity.name")
             add("customer_name", (customer.get("identity") or {}).get("name"), "customer.identity.name")
+            add("language_preference", (customer.get("identity") or {}).get("language_pref"), "customer.identity.language_pref")
         else:
             add("owner_name", identity.get("owner_first_name") or identity.get("name"), "merchant.identity.owner_first_name")
 
@@ -160,7 +204,16 @@ class FactPlanner:
         if offer:
             add("active_offer", offer.get("title"), f"merchant.offers[id={offer.get('id')}][status=active].title")
 
+        if policy.kind == "dormant_with_vera":
+            calls_delta = (((merchant.get("performance") or {}).get("delta_7d") or {}).get("calls_pct"))
+            if isinstance(calls_delta, (int, float)) and calls_delta < 0:
+                add("calls_delta", calls_delta, "merchant.performance.delta_7d.calls_pct", percent)
+
         claims = tuple(f"{fact.name}={fact.value}" for fact in facts)
+        engagement = ENGAGEMENT_APPROACH.get(policy.kind, "one grounded next step")
+        evidence = ", ".join(
+            f"{fact.name}={fact.value} ({fact.source_path})" for fact in facts
+        )
         return FactPlan(
             trigger_id=str(trigger.get("id", "")), kind=policy.kind,
             merchant_id=str(trigger.get("merchant_id", "")),
@@ -178,5 +231,8 @@ class FactPlanner:
             forbidden_claims=policy.forbidden_claims,
             category_voice=(resolved.category or {}).get("voice") or {},
             source_citation=source_citation,
-            rationale=f"{policy.kind}: {policy.objective}; selected {len(facts)} facts with explicit source paths",
+            rationale=(
+                f"SEND {policy.kind}: {policy.objective}. Evidence: {evidence}. "
+                f"Engagement: {engagement}. CTA: {policy.cta} keeps one appropriate next step."
+            ),
         )
