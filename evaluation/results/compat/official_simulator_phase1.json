@@ -1,0 +1,38 @@
+{
+  "actions_generated": 10,
+  "base_url": "http://127.0.0.1:8092",
+  "contexts_pushed": 40,
+  "dataset": "seed",
+  "dataset_hash": "952fb1289617ef1a3493bcf57a604aa04964a7e0f07f58ebe3836a4104216b21",
+  "dry_run": false,
+  "failed_context_pushes": 0,
+  "fallback_scores": 0,
+  "genuine_llm_scores": 0,
+  "health": {
+    "contexts_loaded": {
+      "category": 0,
+      "customer": 0,
+      "merchant": 0,
+      "trigger": 0
+    },
+    "status": "ok",
+    "uptime_seconds": 17
+  },
+  "metadata": {
+    "approach": "stateful FastAPI foundation with deterministic decision pipeline",
+    "contact_email": "dev@example.com",
+    "model": "deterministic-foundation",
+    "submitted_at": "1970-01-01T00:00:00Z",
+    "team_members": [
+      "Development Team"
+    ],
+    "team_name": "VERA Challenge Team",
+    "version": "0.1.0"
+  },
+  "mode": "official-compat",
+  "network_errors": [],
+  "note": "API compatibility only; official LLM scoring remains separate",
+  "provider_failures": 0,
+  "ticks_attempted": 5,
+  "ticks_completed": 5
+}

@@ -1,0 +1,18 @@
+{
+  "actions_generated": 10,
+  "base_url": "http://127.0.0.1:8092",
+  "contexts_pushed": 45,
+  "exit_code": 0,
+  "failed_context_pushes": 0,
+  "fallback_scores": 10,
+  "genuine_llm_scores": 0,
+  "model": "NOT MEASURED",
+  "network_errors": [],
+  "official_logical_success": true,
+  "provider_failures": 10,
+  "provider_status": "BLOCKED",
+  "scenario": "full_evaluation",
+  "successful_composition_evaluation": false,
+  "ticks_attempted": 5,
+  "ticks_completed": 5
+}

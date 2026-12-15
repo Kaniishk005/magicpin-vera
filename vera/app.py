@@ -138,12 +138,14 @@ def create_app(
         response_model_exclude_none=True,
     )
     def push_context(body: ContextRequest):
+        stored_at = utc_now_iso()
         result = store.upsert_context(
             scope=body.scope.value,
             context_id=body.context_id,
             version=body.version,
             payload=body.payload,
             delivered_at=body.delivered_at.isoformat(),
+            stored_at=stored_at,
         )
         if not result.accepted:
             response = ContextAcknowledgement(
@@ -159,7 +161,7 @@ def create_app(
         return ContextAcknowledgement(
             accepted=True,
             ack_id=f"ack_{body.context_id}_v{body.version}",
-            stored_at=utc_now_iso(),
+            stored_at=result.stored_at,
         )
 
     @app.post(

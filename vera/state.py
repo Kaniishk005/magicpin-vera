@@ -8,13 +8,15 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator
-from datetime import datetime
+from datetime import datetime, timezone
 
 
 @dataclass(frozen=True)
 class ContextWriteResult:
     accepted: bool
     current_version: int
+    stored_at: str
+    replayed: bool = False
 
 
 @dataclass(frozen=True)
@@ -24,6 +26,7 @@ class StoredContext:
     version: int
     payload: dict[str, Any]
     delivered_at: str
+    stored_at: str
 
 
 @dataclass(frozen=True)
@@ -100,6 +103,7 @@ class SQLiteState:
                     version INTEGER NOT NULL,
                     payload_json TEXT NOT NULL,
                     delivered_at TEXT NOT NULL,
+                    stored_at TEXT NOT NULL,
                     PRIMARY KEY (scope, context_id)
                 );
 
@@ -215,6 +219,23 @@ class SQLiteState:
                 ON conversation_turns(conversation_id, role, turn_number)
                 """
             )
+            context_columns = {
+                row["name"]
+                for row in connection.execute(
+                    "PRAGMA table_info(contexts)"
+                ).fetchall()
+            }
+            if "stored_at" not in context_columns:
+                connection.execute(
+                    "ALTER TABLE contexts ADD COLUMN stored_at TEXT"
+                )
+                connection.execute(
+                    """
+                    UPDATE contexts
+                    SET stored_at = delivered_at
+                    WHERE stored_at IS NULL
+                    """
+                )
 
     def upsert_context(
         self,
@@ -224,6 +245,7 @@ class SQLiteState:
         version: int,
         payload: dict[str, Any],
         delivered_at: str,
+        stored_at: str | None = None,
     ) -> ContextWriteResult:
         payload_json = json.dumps(
             payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True
@@ -233,32 +255,53 @@ class SQLiteState:
             try:
                 row = connection.execute(
                     """
-                    SELECT version FROM contexts
+                    SELECT version, stored_at FROM contexts
                     WHERE scope = ? AND context_id = ?
                     """,
                     (scope, context_id),
                 ).fetchone()
-                if row is not None and int(row["version"]) >= version:
+                if row is not None and int(row["version"]) > version:
                     connection.rollback()
                     return ContextWriteResult(
-                        accepted=False, current_version=int(row["version"])
+                        accepted=False,
+                        current_version=int(row["version"]),
+                        stored_at=str(row["stored_at"]),
+                    )
+                if row is not None and int(row["version"]) == version:
+                    connection.commit()
+                    return ContextWriteResult(
+                        accepted=True,
+                        current_version=version,
+                        stored_at=str(row["stored_at"]),
+                        replayed=True,
                     )
 
+                effective_stored_at = stored_at or datetime.now(timezone.utc).isoformat()
                 connection.execute(
                     """
                     INSERT INTO contexts
-                        (scope, context_id, version, payload_json, delivered_at)
-                    VALUES (?, ?, ?, ?, ?)
+                        (scope, context_id, version, payload_json, delivered_at, stored_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     ON CONFLICT(scope, context_id) DO UPDATE SET
                         version = excluded.version,
                         payload_json = excluded.payload_json,
-                        delivered_at = excluded.delivered_at
+                        delivered_at = excluded.delivered_at,
+                        stored_at = excluded.stored_at
                     """,
-                    (scope, context_id, version, payload_json, delivered_at),
+                    (
+                        scope,
+                        context_id,
+                        version,
+                        payload_json,
+                        delivered_at,
+                        effective_stored_at,
+                    ),
                 )
                 connection.commit()
                 return ContextWriteResult(
-                    accepted=True, current_version=version
+                    accepted=True,
+                    current_version=version,
+                    stored_at=effective_stored_at,
                 )
             except Exception:
                 connection.rollback()
@@ -268,7 +311,8 @@ class SQLiteState:
         with self.connection() as connection:
             row = connection.execute(
                 """
-                SELECT scope, context_id, version, payload_json, delivered_at
+                SELECT
+                    scope, context_id, version, payload_json, delivered_at, stored_at
                 FROM contexts
                 WHERE scope = ? AND context_id = ?
                 """,
@@ -282,6 +326,7 @@ class SQLiteState:
             version=int(row["version"]),
             payload=json.loads(row["payload_json"]),
             delivered_at=row["delivered_at"],
+            stored_at=row["stored_at"],
         )
 
     def context_counts(self) -> dict[str, int]:

@@ -2,6 +2,8 @@
 
 VERA is a stateful FastAPI service and static magicpin AI Challenge submission. Its deterministic pipeline resolves category, merchant, customer, and trigger contexts; checks eligibility, consent, contradictions, suppression, and priority; creates a source-tracked FactPlan; composes and validates one grounded message; and atomically persists conversation and anti-spam state in SQLite. Unknown or unsupported cases remain silent.
 
+Canonical repository: https://github.com/Kaniishk005/magicpin-vera
+
 Replies use a deterministic conversation engine for acceptance, decline, questions, objections, modifications, requests for time, auto-replies, hostility, off-topic requests, and opt-out. An optional Groq layer may rephrase first-touch messages from approved FactPlan data only. Groq never chooses whether to send or changes facts, recipient, CTA, consent, priority, or state. Any missing key, timeout, 429, provider error, malformed JSON, or validation failure immediately uses deterministic copy. The complete service works with `VERA_LLM_ENABLED=false`.
 
 ## HTTP API
@@ -32,4 +34,4 @@ python -m pip install -r requirements-dev.txt
 pytest -q
 ```
 
-`submission.jsonl` contains 30 rows: 17 grounded sends and 13 explicit silences. Assumptions: equal/stale context versions return 409; one process owns the SQLite file; free-tier restarts may clear ephemeral state; and unsupported evidence is safer as silence. Additional authoritative booking, hours, inventory, offer-status, and per-purpose consent data would permit more safe actions.
+`submission.jsonl` contains 30 rows: 17 grounded sends and 13 explicit silences. Equal context versions are accepted as idempotent no-ops, while lower versions return 409 without mutation. Assumptions: one process owns the SQLite file; free-tier restarts may clear ephemeral state; and unsupported evidence is safer as silence. Additional authoritative booking, hours, inventory, offer-status, and per-purpose consent data would permit more safe actions.
